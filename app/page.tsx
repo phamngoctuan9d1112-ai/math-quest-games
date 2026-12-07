@@ -916,16 +916,17 @@ async function loadAchievements() {
 
   if (!user) return;
 
-  const { data } = await supabase
-    .from("player_achievements")
-    .select("achievement_id")
-    .eq("user_id", user.id);
+  const { data, error } = await supabase
+    .from('player_achievements')
+    .select('achievement_code')
+    .eq('user_id', user.id);
 
-  setUnlockedAchievements(
-    data?.map(
-      (a) => a.achievement_id
-    ) || []
-  );
+  if (error) {
+    console.error('loadAchievements error:', error);
+    return;
+  }
+
+  setUnlockedAchievements(data?.map((a) => a.achievement_code) || []);
 }
 
 const openingChestRef = useRef(false);
