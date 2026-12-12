@@ -1,40 +1,39 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import MathText from "../MathText";
+import type { MiniQuestion } from "./data/grades";
 
 type Props = {
-    open: boolean;
-    question: string;
-    options: string[];
-    answer: number;
+    npcName: string;
+    accent: string;
+    /** câu đố thứ mấy trong lớp (bắt đầu từ 1) */
+    index: number;
+    total: number;
+    question: MiniQuestion;
+    onWrong: () => void;
     onCorrect: () => void;
     onClose: () => void;
 };
 
-export default function QuestionModal({
-    open,
-    question,
-    options,
-    answer,
-    onClose,
-    onCorrect,
-}: Props) {
+const LETTERS = ["A", "B", "C", "D"];
 
-    // null = chưa chọn, "correct" / "wrong" = kết quả vừa chọn
-    const [result, setResult] = useState<null | "correct" | "wrong">(null);
+export default function QuestionModal({ npcName, accent, index, total, question, onWrong, onCorrect, onClose }: Props) {
     const [picked, setPicked] = useState<number | null>(null);
+    const [result, setResult] = useState<"correct" | "wrong" | null>(null);
+    const [shakeKey, setShakeKey] = useState(0);
+    const continueRef = useRef<HTMLButtonElement>(null);
 
-    // Mở câu hỏi mới thì xoá kết quả cũ
-    useEffect(() => {
-        setResult(null);
-        setPicked(null);
-    }, [open, question]);
-
-    function choose(index: number) {
+    function choose(i: number) {
         if (result === "correct") return;
-
-        setPicked(index);
-        setResult(index === answer ? "correct" : "wrong");
+        setPicked(i);
+        if (i === question.answer) {
+            setResult("correct");
+        } else {
+            setResult("wrong");
+            setShakeKey((k) => k + 1);
+            onWrong();
+        }
     }
 
     function finish() {
@@ -42,141 +41,125 @@ export default function QuestionModal({
         onClose();
     }
 
-    // Phím 1-4 để chọn nhanh, Enter để tiếp tục
+    // Phím 1–4 / A–D để chọn, Enter để tiếp tục
     useEffect(() => {
-        if (!open) return;
-
         function onKey(e: KeyboardEvent) {
-            if (result === "correct" && e.key === "Enter") {
-                finish();
+            if (result === "correct") {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    finish();
+                }
                 return;
             }
-            const n = Number(e.key);
-            if (n >= 1 && n <= options.length) choose(n - 1);
+            const k = e.key.toUpperCase();
+            const n = LETTERS.indexOf(k);
+            const num = Number(e.key);
+            if (n >= 0) choose(n);
+            else if (num >= 1 && num <= 4) choose(num - 1);
         }
-
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     });
 
-    if (!open) return null;
+    useEffect(() => {
+        if (result === "correct") continueRef.current?.focus();
+    }, [result]);
 
     return (
-
         <div
-            className="
-            absolute
-            inset-0
-            bg-black/70
-            flex
-            items-center
-            justify-center
-            z-50
-            p-4
-            "
+            className="absolute inset-0 z-50 flex items-end justify-center bg-[#050b16]/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Câu đố của ${npcName}`}
         >
-
-            <div
-                className="
-                bg-zinc-900
-                rounded-2xl
-                p-6
-                sm:p-8
-                w-[600px]
-                max-w-full
-                "
-            >
-
-                <h2 className="text-2xl font-bold text-white mb-6">
-
-                    📖 Câu hỏi
-
-                </h2>
-
-                <div className="text-white text-lg mb-6">
-
-                    {question}
-
+            <div className="mq-pop max-h-full w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0e1726] p-5 text-white shadow-2xl sm:max-w-[640px] sm:rounded-3xl sm:p-7">
+                <div className="flex items-center gap-4">
+                    <div
+                        className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#162338]"
+                        style={{ border: `3px solid ${accent}` }}
+                    >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/minigame/npc-portrait.png" alt="" className="h-full w-full object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <p className="truncate text-lg font-extrabold leading-tight">{npcName}</p>
+                        <p className="text-sm font-semibold text-white/60">
+                            Câu đố {index}/{total}
+                        </p>
+                    </div>
                 </div>
 
-                <div className="space-y-3">
+                <div className="mq-math mt-5 text-xl font-semibold leading-relaxed sm:text-[22px]">
+                    <MathText text={question.q} />
+                </div>
 
-                    {options.map((item, index) => {
-                        const isPicked = picked === index;
-                        const color =
-                            isPicked && result === "correct"
-                                ? "bg-green-600"
-                                : isPicked && result === "wrong"
-                                    ? "bg-red-600"
-                                    : "bg-zinc-700 hover:bg-blue-600";
-
+                <div key={shakeKey} className={`mt-5 grid gap-3 sm:grid-cols-2 ${result === "wrong" ? "mq-shake" : ""}`}>
+                    {question.options.map((opt, i) => {
+                        const isPicked = picked === i;
+                        const good = isPicked && result === "correct";
+                        const bad = isPicked && result === "wrong";
                         return (
                             <button
-                                key={index}
-                                onClick={() => choose(index)}
+                                key={i}
+                                onClick={() => choose(i)}
                                 disabled={result === "correct"}
-                                className={`
-                                w-full
-                                ${color}
-                                py-3
-                                rounded-xl
-                                text-white
-                                cursor-pointer
-                                `}
+                                className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default ${
+                                    good
+                                        ? "border-[#3ecf8e] bg-[#3ecf8e]/20"
+                                        : bad
+                                          ? "border-[#ff6b6b] bg-[#ff6b6b]/20"
+                                          : "border-white/12 bg-[#162338] hover:border-white/40 hover:bg-[#1c2d49]"
+                                }`}
+                                style={{ outlineColor: accent }}
                             >
-
-                                {index + 1}. {item}
-
+                                <span
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-extrabold"
+                                    style={{
+                                        background: good ? "#3ecf8e" : bad ? "#ff6b6b" : "rgba(255,255,255,.1)",
+                                        color: good || bad ? "#0e1726" : "#fff",
+                                    }}
+                                >
+                                    {LETTERS[i]}
+                                </span>
+                                <span className="mq-math min-w-0">
+                                    <MathText text={opt} />
+                                </span>
                             </button>
                         );
                     })}
-
                 </div>
 
-                {result === "wrong" && (
-                    <p className="mt-5 text-red-400 font-semibold">
-                        ❌ Chưa đúng, hãy thử lại nhé!
-                    </p>
-                )}
-
-                {result === "correct" && (
-                    <div className="mt-5">
-                        <p className="text-green-400 font-semibold">
-                            🎉 Chính xác!
+                <div aria-live="polite" className="mt-5">
+                    {result === "wrong" && (
+                        <p className="rounded-xl bg-[#ff6b6b]/12 px-4 py-3 text-base font-semibold text-[#ff9a9a]">
+                            Chưa đúng. Đọc lại đề và thử đáp án khác nhé.
                         </p>
+                    )}
 
-                        <button
-                            onClick={finish}
-                            className="
-                            mt-3
-                            w-full
-                            bg-green-600
-                            hover:bg-green-700
-                            py-3
-                            rounded-xl
-                            text-white
-                            font-bold
-                            cursor-pointer
-                            "
-                        >
-                            Tiếp tục
-                        </button>
-                    </div>
-                )}
+                    {result === "correct" && (
+                        <div className="rounded-2xl bg-[#3ecf8e]/12 p-4">
+                            <p className="text-lg font-extrabold text-[#5be3a4]">Chính xác!</p>
+                            <div className="mq-math mt-1 text-base font-medium leading-relaxed text-white/85">
+                                <MathText text={question.explain} />
+                            </div>
+                            <button
+                                ref={continueRef}
+                                onClick={finish}
+                                className="mt-4 w-full rounded-xl py-3 text-lg font-extrabold text-[#0e1726] transition-transform hover:scale-[1.01] focus-visible:outline-2 focus-visible:outline-offset-2"
+                                style={{ background: accent, outlineColor: accent }}
+                            >
+                                Tiếp tục
+                            </button>
+                        </div>
+                    )}
+                </div>
 
                 {result !== "correct" && (
-                    <button
-                        onClick={onClose}
-                        className="mt-5 text-sm text-gray-400 hover:text-white cursor-pointer"
-                    >
+                    <button onClick={onClose} className="mt-4 text-sm font-semibold text-white/55 underline-offset-4 hover:text-white hover:underline">
                         Để sau (Esc)
                     </button>
                 )}
-
             </div>
-
         </div>
-
     );
-
 }

@@ -1,8 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import GameScene from "./GameScene";
-import { quest } from "./quests";
+import { useCallback, useEffect, useState } from "react";
+
+import GameScene, { type RunStats } from "./GameScene";
+import GradeSelect from "./GradeSelect";
+import ResultModal from "./ResultModal";
+import { gameFont } from "./fonts";
+import { getGrade } from "./data/grades";
 import { MINIGAME_REWARD } from "../rewards";
 
 type Props = {
@@ -13,96 +17,96 @@ type Props = {
     onReward?: (reward: { xp: number; coins: number }) => void;
 };
 
-export default function MiniGame({
-    onClose,
-    rewardAvailable = false,
-    onReward,
-}: Props) {
+const DONE_KEY = "mq-minigame-done-grades";
 
-    const [done, setDone] = useState(false);
-    const [gotReward, setGotReward] = useState(false);
-    const [round, setRound] = useState(0);
+function readDone(): number[] {
+    try {
+        const raw = localStorage.getItem(DONE_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.filter((n) => typeof n === "number") : [];
+    } catch {
+        return [];
+    }
+}
 
-    const handleComplete = useCallback(() => {
-        setDone(true);
+type Result = RunStats & { stars: number; gotReward: boolean };
 
-        if (rewardAvailable) {
-            setGotReward(true);
-            onReward?.(MINIGAME_REWARD);
-        }
-    }, [rewardAvailable, onReward]);
+export default function MiniGame({ onClose, rewardAvailable = false, onReward }: Props) {
+    const [gradeNo, setGradeNo] = useState<number | null>(null);
+    const [run, setRun] = useState(0);
+    const [result, setResult] = useState<Result | null>(null);
+    const [doneGrades, setDoneGrades] = useState<number[]>([]);
+
+    useEffect(() => {
+        setDoneGrades(readDone());
+    }, []);
+
+    const handleComplete = useCallback(
+        (stats: RunStats) => {
+            if (gradeNo === null) return;
+
+            const gotReward = rewardAvailable;
+            if (gotReward) onReward?.(MINIGAME_REWARD);
+
+            const stars = stats.wrong <= 1 ? 3 : stats.wrong <= 4 ? 2 : 1;
+            setResult({ ...stats, stars, gotReward });
+
+            setDoneGrades((prev) => {
+                if (prev.includes(gradeNo)) return prev;
+                const next = [...prev, gradeNo];
+                try {
+                    localStorage.setItem(DONE_KEY, JSON.stringify(next));
+                } catch {}
+                return next;
+            });
+        },
+        [gradeNo, rewardAvailable, onReward]
+    );
+
+    const backToSelect = useCallback(() => {
+        setResult(null);
+        setGradeNo(null);
+    }, []);
+
+    const grade = gradeNo !== null ? getGrade(gradeNo) : null;
 
     return (
-        <div
-            className="
-            fixed
-            inset-0
-            bg-black
-            z-[9999]
-            "
-        >
-            <button
-                onClick={onClose}
-                className="
-                absolute
-                top-5
-                right-5
-                bg-red-600
-                px-4
-                py-2
-                rounded-xl
-                text-white
-                z-50
-                cursor-pointer
-                "
-            >
-                Thoát
-            </button>
-
-            <GameScene
-                key={round}
-                onComplete={handleComplete}
-                onExit={onClose}
-            />
-
-            {done && (
-                <div className="absolute inset-0 z-[60] bg-black/80 flex items-center justify-center p-4">
-                    <div className="bg-zinc-900 text-white rounded-2xl p-8 w-[480px] max-w-full text-center">
-                        <h2 className="text-3xl font-black">🎉 Hoàn thành!</h2>
-
-                        <p className="mt-3 text-gray-300">{quest.title}</p>
-
-                        {gotReward ? (
-                            <p className="mt-5 text-yellow-300 font-bold text-xl">
-                                +{MINIGAME_REWARD.xp} XP · +{MINIGAME_REWARD.coins} 🪙
-                            </p>
-                        ) : (
-                            <p className="mt-5 text-gray-400">
-                                Hôm nay bạn đã nhận thưởng mini game rồi. Quay lại vào ngày mai nhé!
-                            </p>
-                        )}
-
-                        <div className="mt-8 flex gap-3">
-                            <button
-                                onClick={() => {
-                                    setDone(false);
-                                    setGotReward(false);
-                                    setRound(r => r + 1);
-                                }}
-                                className="flex-1 bg-blue-600 hover:bg-blue-700 py-3 rounded-xl font-bold cursor-pointer"
-                            >
-                                Chơi lại
-                            </button>
-
-                            <button
-                                onClick={onClose}
-                                className="flex-1 bg-red-600 hover:bg-red-700 py-3 rounded-xl font-bold cursor-pointer"
-                            >
-                                Thoát
-                            </button>
-                        </div>
-                    </div>
-                </div>
+        <div className={`${gameFont.className} fixed inset-0 z-[9999] bg-[#0b1220] text-white`}>
+            {grade ? (
+                <>
+                    <GameScene
+                        key={`${grade.grade}-${run}`}
+                        grade={grade}
+                        onComplete={handleComplete}
+                        onExit={onClose}
+                        onChangeGrade={backToSelect}
+                    />
+                    {result && (
+                        <ResultModal
+                            grade={grade}
+                            stars={result.stars}
+                            wrong={result.wrong}
+                            seconds={result.seconds}
+                            gotReward={result.gotReward}
+                            onReplay={() => {
+                                setResult(null);
+                                setRun((r) => r + 1);
+                            }}
+                            onChangeGrade={backToSelect}
+                            onExit={onClose}
+                        />
+                    )}
+                </>
+            ) : (
+                <GradeSelect
+                    doneGrades={doneGrades}
+                    rewardAvailable={rewardAvailable}
+                    onPick={(g) => {
+                        setRun((r) => r + 1);
+                        setGradeNo(g);
+                    }}
+                    onClose={onClose}
+                />
             )}
         </div>
     );
