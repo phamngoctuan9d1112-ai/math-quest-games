@@ -2,13 +2,13 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
-
+import Hud from "./Hud";
 import PauseMenu from "./PauseMenu";
 import QuestionModal from "./QuestionModal";
 import { isBlocked, loadMap, type LoadedMap } from "./mapData";
 import type { GradeInfo } from "./data/grades";
 
-
+// ---- Cấu hình (chỉnh ở đây) ----
 const SPEED = 300;        // px logic / giây
 const HIT_W = 11;         // nửa bề rộng hộp va chạm ở chân nhân vật
 const HIT_H = 7;          // nửa chiều cao hộp va chạm
