@@ -2,199 +2,121 @@ import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import { normalizeQuestion } from "../../lib/normalizeQuestion";
+import { getAuthenticatedUser } from "../../lib/server-auth";
+
 const client = new OpenAI({
   apiKey: process.env.GROQ_API_KEY!,
   baseURL: "https://api.groq.com/openai/v1",
 });
 
-const supabase = createClient(
+const adminDb = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  { auth: { persistSession: false, autoRefreshToken: false } }
 );
 
-
 function createHash(text: string) {
-  return crypto
-    .createHash("sha256")
-    .update(text.trim())
-    .digest("hex");
+  return crypto.createHash("sha256").update(text.trim()).digest("hex");
+}
+
+async function consumeRateLimit(userId: string) {
+  const { data, error } = await adminDb.rpc("consume_ai_rate_limit", {
+    p_user_id: userId,
+    p_limit: 20,
+    p_window_seconds: 3600,
+  });
+  if (error) {
+    console.error("AI rate limit error:", error);
+    throw new Error("Không thể kiểm tra giới hạn sử dụng AI.");
+  }
+  return data === true;
 }
 
 export async function POST(req: Request) {
   try {
+    const { user, error: authError } = await getAuthenticatedUser(req);
+    if (!user) {
+      return Response.json({ success: false, error: authError }, { status: 401 });
+    }
+
+    const allowed = await consumeRateLimit(user.id);
+    if (!allowed) {
+      return Response.json(
+        { success: false, error: "Bạn đã dùng hết 20 lượt AI trong 1 giờ. Hãy thử lại sau." },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
+    const type = typeof body.type === "string" ? body.type : "";
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    const options = Array.isArray(body.options) ? body.options.slice(0, 10) : [];
+    const subQuestions = Array.isArray(body.subQuestions) ? body.subQuestions.slice(0, 10) : [];
 
-    const {
+    if (!question || question.length > 6000) {
+      return Response.json({ success: false, error: "Đề bài không hợp lệ hoặc quá dài." }, { status: 400 });
+    }
+
+    const normalized = JSON.stringify({
       type,
-      question,
-      options = [],
-      subQuestions = [],
-    } = body;
+      question: normalizeQuestion(question),
+      options,
+      subQuestions,
+    });
+    const questionHash = createHash(normalized);
 
-const normalized = JSON.stringify({
-  type,
-  question: normalizeQuestion(question),
-  options,
-  subQuestions,
-});
-
-const questionHash = createHash(normalized);
-
-    console.log("Question Hash:", questionHash);
-
- 
-    const { data: cache } = await supabase
+    const { data: cache, error: cacheError } = await adminDb
       .from("ai_cache")
-      .select("*")
+      .select("id, answer, usage_count")
       .eq("question_hash", questionHash)
       .maybeSingle();
 
-    if (cache) {
-      console.log("✅ CACHE HIT");
+    if (cacheError) console.error("AI cache read error:", cacheError);
 
-      await supabase
-        .from("ai_cache")
+    if (cache) {
+      await adminDb.from("ai_cache")
         .update({
-          usage_count: cache.usage_count + 1,
+          usage_count: (cache.usage_count ?? 0) + 1,
           updated_at: new Date().toISOString(),
         })
         .eq("id", cache.id);
 
-      return Response.json({
-        success: true,
-        answer: cache.answer,
-        cached: true,
-      });
+      return Response.json({ success: true, answer: cache.answer, cached: true });
     }
-
-    console.log("❌ CACHE MISS");
-
-
 
     let prompt = "";
-
-
-
     if (type === "multiple-choice") {
-      prompt = `
-Bạn là giáo viên Toán THPT Việt Nam.
-
-Hãy giải bài toán sau.
-
-Đề bài:
-
-${question}
-
-Các đáp án:
-
-${options
-  .map((o: string, i: number) => `${String.fromCharCode(65 + i)}. ${o}`)
-  .join("\n")}
-
-Yêu cầu:
-
-1. Phân tích đề.
-2. Giải từng bước.
-3. Phân tích từng đáp án.
-4. Đưa ra gợi ý chi tiết 
-Lưu ý: không đưa ra đáp án cụ thể chỉ gợi ý
-`;
+      prompt = `Bạn là giáo viên Toán THPT Việt Nam.\n\nĐề bài:\n${question}\n\nCác đáp án:\n${options.map((o: unknown, i: number) => `${String.fromCharCode(65 + i)}. ${String(o)}`).join("\n")}\n\nPhân tích đề, giải thích từng bước và đưa ra gợi ý chi tiết. Không đưa đáp án cuối cùng.`;
+    } else if (type === "true-false") {
+      prompt = `Bạn là giáo viên Toán THPT Việt Nam.\n\nĐề bài:\n${question}\n\nCác mệnh đề:\n${subQuestions.map((q: any) => `${String(q.label ?? "")}) ${String(q.text ?? "")}`).join("\n")}\n\nPhân tích và hướng dẫn từng mệnh đề, chỉ đưa gợi ý, không kết luận đáp án thay học sinh.`;
+    } else {
+      prompt = `Bạn là giáo viên Toán THPT Việt Nam.\n\nĐề bài:\n${question}\n\nHãy giải thích từng bước, rõ ràng, chọn cách ngắn gọn nếu có nhiều cách. Chỉ đưa gợi ý, không đưa đáp án cuối cùng.`;
     }
 
+    const completion = await client.chat.completions.create({
+      model: "openai/gpt-oss-120b",
+      temperature: 0.2,
+      messages: [
+        { role: "system", content: "Bạn là giáo viên Toán THPT Việt Nam. Luôn giải đúng, trình bày từng bước rõ ràng." },
+        { role: "user", content: prompt },
+      ],
+    });
 
-    else if (type === "true-false") {
-      prompt = `
-Bạn là giáo viên Toán THPT Việt Nam.
-
-Đề bài:
-
-${question}
-
-Các mệnh đề:
-
-${subQuestions
-  .map((q: any) => `${q.label}) ${q.text}`)
-  .join("\n")}
-
-Yêu cầu:
-
-Giải TẤT CẢ các mệnh đề.
-
-Đối với mỗi mệnh đề:
-
-- Phân tích.
-- Chứng minh.
-- Kết luận Đúng hay Sai.
-
-Sau cùng tổng kết chỉ đưa ra gợi ý không đưa ra đáp án
-`;
-    }
-
-
-
-    else {
-      prompt = `
-Bạn là giáo viên Toán THPT Việt Nam.
-
-Đề bài:
-
-${question}
-
-Yêu cầu:
-
-- Giải từng bước.
-- Giải thích rõ ràng.
-- Trình bày đẹp.
-- Nếu có nhiều cách giải hãy chọn cách ngắn gọn nhất.
-- Chỉ đưa ra gợi ý không đưa đáp án
-`;
-    }
-
-    const completion =
-      await client.chat.completions.create({
-        model: "openai/gpt-oss-120b",
-        temperature: 0.2,
-        messages: [
-          {
-            role: "system",
-            content:
-              "Bạn là giáo viên Toán THPT Việt Nam. Luôn giải đúng, trình bày từng bước rõ ràng.",
-          },
-          {
-            role: "user",
-            content: prompt,
-          },
-        ],
-      });
-
-    const answer =
-      completion.choices[0]?.message?.content ??
-      "Không có phản hồi.";
-
-
-    await supabase
-  .from("ai_cache")
-  .insert({
-    question_hash: questionHash,
-    question: normalized,
-    answer,
-    source: "groq",
-  });
-    console.log("💾 Saved cache");
-
-
-    return Response.json({
-      success: true,
+    const answer = completion.choices[0]?.message?.content ?? "Không có phản hồi.";
+    const { error: insertError } = await adminDb.from("ai_cache").insert({
+      question_hash: questionHash,
+      question: normalized,
       answer,
-      cached: false,
+      source: "groq",
     });
+    if (insertError) console.error("AI cache insert error:", insertError);
 
+    return Response.json({ success: true, answer, cached: false });
   } catch (err: any) {
-    console.error(err);
-
-    return Response.json({
-      success: false,
-      error: err.message,
-    });
+    console.error("AI SOLVE ERROR", err);
+    return Response.json(
+      { success: false, error: "Không thể xử lý yêu cầu AI lúc này." },
+      { status: 500 }
+    );
   }
 }

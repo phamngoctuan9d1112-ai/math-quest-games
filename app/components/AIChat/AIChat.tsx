@@ -10,6 +10,7 @@ import ChatSidebar from "./ChatSidebar";
 import type {
     ChatSession,
 } from "./ChatSidebar";
+import { supabase } from "../../lib/chat";
 import {
   createChatSession,
   saveMessage,
@@ -121,15 +122,18 @@ const activeSessionId = currentSession!;
     setLoading(true);
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error("Bạn cần đăng nhập để sử dụng Quest AI.");
+      }
 
       const res = await fetch("/api/ai-chat", {
 
         method: "POST",
 
         headers: {
-
           "Content-Type": "application/json",
-
+          "Authorization": `Bearer ${session.access_token}`,
         },
 body: JSON.stringify({
 
@@ -144,6 +148,9 @@ body: JSON.stringify({
       });
 
       const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Không thể gọi Quest AI.");
+      }
 
       const aiMessage: ChatMessage = {
 

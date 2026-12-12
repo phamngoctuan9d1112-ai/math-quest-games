@@ -16,8 +16,7 @@ const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
-// Chỉ để ẩn/hiện giao diện. Quyền đọc dữ liệu thật sự do chính sách RLS trong Supabase quyết định.
-const ADMIN_EMAIL = "phamngoctuan9d1112@gmail.com";
+// Giao diện chỉ gọi RPC is_admin(); quyền đọc thật vẫn do RLS trong Supabase quyết định.
 
 // Số sự kiện gần nhất được tải (tránh tải toàn bộ bảng khi dữ liệu lớn dần)
 const EVENT_LIMIT = 2000;
@@ -35,7 +34,17 @@ export default function AdminPage() {
       data: { user },
     } = await supabase.auth.getUser();
 
-    setAuthorized(!!user && user.email === ADMIN_EMAIL);
+    if (!user) {
+      setAuthorized(false);
+      setCheckingAuth(false);
+      return;
+    }
+
+    // Không dùng email hard-code làm quyền quản trị.
+    const { data, error } = await supabase.rpc("is_admin");
+    if (error) console.error("ADMIN CHECK ERROR", error);
+
+    setAuthorized(data === true);
     setCheckingAuth(false);
   }
 

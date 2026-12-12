@@ -597,10 +597,18 @@ async function solveByAI(question: any) {
 
   setAiAnswer("");
 
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    setAiLoading(false);
+    setAiAnswer("Bạn cần đăng nhập để sử dụng AI.");
+    return;
+  }
+
   const res = await fetch("/api/ai-solve", {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
+    "Authorization": `Bearer ${session.access_token}`,
   },
   body: JSON.stringify({
     type: question.type,
@@ -619,7 +627,7 @@ setAiLoading(false);
 if (data.success) {
   setAiAnswer(data.answer);
 } else {
-  setAiAnswer("Không thể gọi AI.");
+  setAiAnswer(data.error || "Không thể gọi AI.");
 }
 
 }
@@ -986,12 +994,35 @@ function isMiniGameRewardAvailable() {
   }
 }
 
-function claimMiniGameReward(reward: { xp: number; coins: number }) {
+async function claimMiniGameReward(_reward: { xp: number; coins: number }): Promise<boolean> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) return false;
+
   try {
-    localStorage.setItem(miniGameRewardKey(), todayKey());
-  } catch {}
-  setXp(prev => prev + reward.xp);
-  setCoins(prev => prev + reward.coins);
+    const response = await fetch("/api/minigame-reward", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${session.access_token}`,
+      },
+    });
+    const result = await response.json();
+
+    if (!response.ok || !result.success || !result.claimed) {
+      return false;
+    }
+
+    setXp(Number(result.xp));
+    setCoins(Number(result.coins));
+    // Chỉ đồng bộ giao diện; dữ liệu chống nhận thưởng nằm trong database.
+    try {
+      localStorage.setItem(miniGameRewardKey(), todayKey());
+    } catch {}
+    return true;
+  } catch (error) {
+    console.error("MINIGAME REWARD ERROR", error);
+    return false;
+  }
 }
 
 async function checkAchievements(

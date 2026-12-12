@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import GameScene, { type RunStats } from "./GameScene";
 import GradeSelect from "./GradeSelect";
@@ -14,7 +14,7 @@ type Props = {
     // Hôm nay còn được nhận thưởng không (mỗi ngày 1 lần)
     rewardAvailable?: boolean;
     // Gọi khi người chơi hoàn thành nhiệm vụ và được nhận thưởng
-    onReward?: (reward: { xp: number; coins: number }) => void;
+    onReward?: (reward: { xp: number; coins: number }) => Promise<boolean>;
 };
 
 const DONE_KEY = "mq-minigame-done-grades";
@@ -36,31 +36,39 @@ export default function MiniGame({ onClose, rewardAvailable = false, onReward }:
     const [run, setRun] = useState(0);
     const [result, setResult] = useState<Result | null>(null);
     const [doneGrades, setDoneGrades] = useState<number[]>([]);
+    const completingRef = useRef(false);
 
     useEffect(() => {
         setDoneGrades(readDone());
     }, []);
 
     const handleComplete = useCallback(
-        (stats: RunStats) => {
-            if (gradeNo === null) return;
+        async (stats: RunStats) => {
+            if (gradeNo === null || completingRef.current) return;
+            completingRef.current = true;
 
-            const gotReward = rewardAvailable;
-            if (gotReward) onReward?.(MINIGAME_REWARD);
+            // Server kiểm tra và ghi nhận phần thưởng. localStorage không quyết định quyền nhận.
+            let gotReward = false;
+            try {
+                gotReward = onReward ? await onReward(MINIGAME_REWARD) : false;
+            } catch (error) {
+                console.error("Không thể xác nhận phần thưởng mini game:", error);
+            } finally {
+                const stars = stats.wrong <= 1 ? 3 : stats.wrong <= 4 ? 2 : 1;
+                setResult({ ...stats, stars, gotReward });
 
-            const stars = stats.wrong <= 1 ? 3 : stats.wrong <= 4 ? 2 : 1;
-            setResult({ ...stats, stars, gotReward });
-
-            setDoneGrades((prev) => {
-                if (prev.includes(gradeNo)) return prev;
-                const next = [...prev, gradeNo];
-                try {
-                    localStorage.setItem(DONE_KEY, JSON.stringify(next));
-                } catch {}
-                return next;
-            });
+                setDoneGrades((prev) => {
+                    if (prev.includes(gradeNo)) return prev;
+                    const next = [...prev, gradeNo];
+                    try {
+                        localStorage.setItem(DONE_KEY, JSON.stringify(next));
+                    } catch {}
+                    return next;
+                });
+                completingRef.current = false;
+            }
         },
-        [gradeNo, rewardAvailable, onReward]
+        [gradeNo, onReward]
     );
 
     const backToSelect = useCallback(() => {
