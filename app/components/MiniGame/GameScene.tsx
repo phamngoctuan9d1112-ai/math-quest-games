@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
-import Hud from "./Hud";
+import Hud from "./HUD";
 import PauseMenu from "./PauseMenu";
 import QuestionModal from "./QuestionModal";
 import { isBlocked, loadMap, type LoadedMap } from "./mapData";
