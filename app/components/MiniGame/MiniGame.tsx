@@ -42,6 +42,19 @@ export default function MiniGame({ onClose, rewardAvailable = false, onReward }:
         setDoneGrades(readDone());
     }, []);
 
+    // Khóa cuộn / kéo-để-tải-lại của trang nền khi mini game đang mở (quan trọng trên điện thoại)
+    useEffect(() => {
+        const body = document.body;
+        const html = document.documentElement;
+        const prev = { overflow: body.style.overflow, overscroll: html.style.overscrollBehavior };
+        body.style.overflow = "hidden";
+        html.style.overscrollBehavior = "none";
+        return () => {
+            body.style.overflow = prev.overflow;
+            html.style.overscrollBehavior = prev.overscroll;
+        };
+    }, []);
+
     const handleComplete = useCallback(
         async (stats: RunStats) => {
             if (gradeNo === null || completingRef.current) return;
@@ -79,7 +92,7 @@ export default function MiniGame({ onClose, rewardAvailable = false, onReward }:
     const grade = gradeNo !== null ? getGrade(gradeNo) : null;
 
     return (
-        <div className={`${gameFont.className} fixed inset-0 z-[9999] bg-[#0b1220] text-white`}>
+        <div className={`${gameFont.className} fixed inset-0 z-[9999] touch-manipulation overscroll-none bg-[#0b1220] text-white`}>
             {grade ? (
                 <>
                     <GameScene

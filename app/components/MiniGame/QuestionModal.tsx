@@ -67,15 +67,15 @@ export default function QuestionModal({ npcName, accent, index, total, question,
 
     return (
         <div
-            className="absolute inset-0 z-50 flex items-end justify-center bg-[#050b16]/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            className="absolute inset-0 z-50 flex items-end justify-center bg-[#050b16]/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:p-2"
             role="dialog"
             aria-modal="true"
             aria-label={`Câu đố của ${npcName}`}
         >
-            <div className="mq-pop max-h-full w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0e1726] p-5 text-white shadow-2xl sm:max-w-[640px] sm:rounded-3xl sm:p-7">
+            <div className="mq-pop max-h-full w-full overflow-y-auto overscroll-contain rounded-t-3xl border border-white/10 bg-[#0e1726] p-5 text-white shadow-2xl sm:max-w-[640px] sm:rounded-3xl sm:p-7 [@media(max-height:500px)]:max-w-[640px] [@media(max-height:500px)]:rounded-2xl [@media(max-height:500px)]:p-3">
                 <div className="flex items-center gap-4">
                     <div
-                        className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#162338]"
+                        className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#162338] [@media(max-height:500px)]:h-10 [@media(max-height:500px)]:w-10"
                         style={{ border: `3px solid ${accent}` }}
                     >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -89,11 +89,11 @@ export default function QuestionModal({ npcName, accent, index, total, question,
                     </div>
                 </div>
 
-                <div className="mq-math mt-5 text-xl font-semibold leading-relaxed sm:text-[22px]">
+                <div className="mq-math mt-5 text-xl font-semibold leading-relaxed sm:text-[22px] [@media(max-height:500px)]:mt-2 [@media(max-height:500px)]:text-base">
                     <MathText text={question.q} />
                 </div>
 
-                <div key={shakeKey} className={`mt-5 grid gap-3 sm:grid-cols-2 ${result === "wrong" ? "mq-shake" : ""}`}>
+                <div key={shakeKey} className={`mt-5 grid gap-3 sm:grid-cols-2 [@media(max-height:500px)]:mt-2 [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-2 ${result === "wrong" ? "mq-shake" : ""}`}>
                     {question.options.map((opt, i) => {
                         const isPicked = picked === i;
                         const good = isPicked && result === "correct";
@@ -103,7 +103,7 @@ export default function QuestionModal({ npcName, accent, index, total, question,
                                 key={i}
                                 onClick={() => choose(i)}
                                 disabled={result === "correct"}
-                                className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default ${
+                                className={`flex min-h-[52px] touch-manipulation items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default [@media(max-height:500px)]:min-h-[44px] [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:text-base ${
                                     good
                                         ? "border-[#3ecf8e] bg-[#3ecf8e]/20"
                                         : bad
@@ -129,7 +129,7 @@ export default function QuestionModal({ npcName, accent, index, total, question,
                     })}
                 </div>
 
-                <div aria-live="polite" className="mt-5">
+                <div aria-live="polite" className="mt-5 [@media(max-height:500px)]:mt-2">
                     {result === "wrong" && (
                         <p className="rounded-xl bg-[#ff6b6b]/12 px-4 py-3 text-base font-semibold text-[#ff9a9a]">
                             Chưa đúng. Đọc lại đề và thử đáp án khác nhé.
@@ -155,8 +155,8 @@ export default function QuestionModal({ npcName, accent, index, total, question,
                 </div>
 
                 {result !== "correct" && (
-                    <button onClick={onClose} className="mt-4 text-sm font-semibold text-white/55 underline-offset-4 hover:text-white hover:underline">
-                        Để sau (Esc)
+                    <button onClick={onClose} className="mt-3 min-h-[44px] px-1 text-sm font-semibold text-white/60 underline underline-offset-4 hover:text-white [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:min-h-[36px]">
+                        Để sau
                     </button>
                 )}
             </div>

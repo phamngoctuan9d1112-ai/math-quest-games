@@ -36,8 +36,8 @@ function fmt(sec: number) {
 
 export default function ResultModal({ grade, stars, wrong, seconds, gotReward, onReplay, onChangeGrade, onExit }: Props) {
     return (
-        <div className="absolute inset-0 z-[60] flex items-center justify-center bg-[#050b16]/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Kết quả">
-            <div className="mq-pop w-full max-w-md rounded-3xl border border-white/10 bg-[#0e1726] p-7 text-center text-white shadow-2xl">
+        <div className="absolute inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-[#050b16]/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Kết quả">
+            <div className="mq-pop my-auto w-full max-w-md rounded-3xl border border-white/10 bg-[#0e1726] p-7 text-center text-white shadow-2xl [@media(max-height:500px)]:p-4">
                 <p className="text-sm font-bold" style={{ color: grade.accent }}>
                     Lớp {grade.grade} · {grade.name}
                 </p>

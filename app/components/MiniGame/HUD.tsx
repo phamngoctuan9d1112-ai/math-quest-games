@@ -21,16 +21,16 @@ export default function Hud({ grade, done, total, thumb, stations, mapW, mapH, c
     return (
         <>
             {/* Thông tin lớp + tiến độ */}
-            <div className="absolute left-3 top-3 z-40 flex max-w-[calc(100%-9rem)] items-center gap-3 rounded-2xl border border-white/10 bg-[#0e1726]/85 p-2 pr-4 text-white shadow-lg backdrop-blur sm:left-5 sm:top-5 sm:max-w-none">
+            <div className="absolute left-3 top-3 z-40 flex max-w-[calc(100%-8.5rem)] items-center gap-2.5 rounded-2xl border border-white/10 bg-[#0e1726]/85 p-1.5 pr-3 text-white shadow-lg backdrop-blur sm:left-5 sm:top-5 sm:max-w-none sm:gap-3 sm:p-2 sm:pr-4 [@media(max-height:500px)]:left-2 [@media(max-height:500px)]:top-2 [@media(max-height:500px)]:max-w-[16rem]">
                 <div
-                    className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl leading-none text-[#0e1726]"
+                    className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl leading-none text-[#0e1726] sm:h-12 sm:w-12"
                     style={{ background: grade.accent }}
                 >
                     <span className="text-[10px] font-bold">Lớp</span>
                     <span className="text-2xl font-extrabold">{grade.grade}</span>
                 </div>
                 <div className="min-w-0">
-                    <p className="truncate text-base font-bold leading-tight">{grade.name}</p>
+                    <p className="truncate text-sm font-bold leading-tight sm:text-base">{grade.name}</p>
                     <div className="mt-1.5 flex items-center gap-2" aria-label={`Đã giải ${done} trên ${total} câu đố`}>
                         <div className="flex gap-1">
                             {Array.from({ length: total }, (_, i) => (
@@ -49,11 +49,11 @@ export default function Hud({ grade, done, total, thumb, stations, mapW, mapH, c
             </div>
 
             {/* Minimap + nút tạm dừng */}
-            <div className="absolute right-3 top-3 z-40 flex flex-col items-end gap-2 sm:right-5 sm:top-5">
+            <div className="absolute right-3 top-3 z-40 flex flex-col items-end gap-2 sm:right-5 sm:top-5 [@media(max-height:500px)]:right-2 [@media(max-height:500px)]:top-2 [@media(max-height:500px)]:gap-1.5">
                 <button
                     onClick={onPause}
                     aria-label="Tạm dừng"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#0e1726]/85 text-white shadow-lg backdrop-blur transition-colors hover:bg-[#1b2b47] focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#0e1726]/85 text-white shadow-lg backdrop-blur transition-colors hover:bg-[#1b2b47] focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{ outlineColor: grade.accent }}
                 >
                     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
@@ -63,7 +63,7 @@ export default function Hud({ grade, done, total, thumb, stations, mapW, mapH, c
                 </button>
 
                 <div
-                    className="relative w-[116px] overflow-hidden rounded-xl border-2 shadow-lg sm:w-[172px]"
+                    className="relative w-[104px] overflow-hidden rounded-xl border-2 shadow-lg sm:w-[172px] [@media(max-height:500px)]:w-[88px]"
                     style={{ borderColor: "rgba(255,255,255,.22)", aspectRatio: `${mapW} / ${mapH}` }}
                     aria-hidden
                 >
