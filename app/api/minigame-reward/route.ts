@@ -8,18 +8,17 @@ export async function POST(req: Request) {
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !anonKey) {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) {
     return Response.json({ success: false, error: "Máy chủ chưa được cấu hình." }, { status: 500 });
   }
 
-  // Dùng JWT người chơi để auth.uid() trong RPC là tài khoản đang đăng nhập.
-  const userDb = createClient(supabaseUrl, anonKey, {
+  // RPC chỉ cấp quyền service_role; user_id lấy từ token đã xác thực, không nhận từ body.
+  const userDb = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { Authorization: req.headers.get("authorization")! } },
   });
 
-  const { data, error } = await userDb.rpc("claim_minigame_daily_reward");
+  const { data, error } = await userDb.rpc("claim_minigame_daily_reward", { p_user_id: user.id });
   if (error) {
     console.error("MINIGAME REWARD RPC ERROR", error);
     return Response.json({ success: false, error: "Không thể nhận thưởng lúc này." }, { status: 500 });

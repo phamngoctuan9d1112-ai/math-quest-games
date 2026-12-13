@@ -65,7 +65,6 @@ dailyRewardClaimed: boolean;
 
 currentUserId: string | null;
 
-setCoins: React.Dispatch<React.SetStateAction<number>>;
 
 setDailyRewardClaimed: React.Dispatch<React.SetStateAction<boolean>>;
 
@@ -185,7 +184,6 @@ dailyRewardClaimed,
 
 currentUserId,
 
-setCoins,
 
 setDailyRewardClaimed,
 

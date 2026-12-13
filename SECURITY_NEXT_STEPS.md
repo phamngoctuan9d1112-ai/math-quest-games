@@ -1,22 +1,26 @@
-# Math Quest security upgrade - next steps
+# Math Quest – trạng thái bảo mật kinh tế
 
-## Files added/updated in this package
+## Bản cập nhật 2026-12-14
 
-- `app/admin/page.tsx`: redesigned admin dashboard with overview, player search, economy ledger, activity feed, CSV export, and audited XP/Coin adjustment UI.
-- `supabase/migrations/20261213_admin_economy.sql`: creates `economy_ledger`, `admin_audit_log`, and the `admin_adjust_balance(...)` RPC. The RPC checks `auth.uid()` against `public.is_admin()`, validates amount/reason, prevents negative balances, updates the profile and writes both ledger and audit records in one transaction.
+- `app/api/game-economy/route.ts`: xác thực Supabase access token, kiểm tra đáp án từ dữ liệu JSON phía server, ghi nhận lượt làm câu hỏi, xác minh World/Chặng đã mở, cấp thưởng cố định, daily reward và mua vật phẩm.
+- `app/api/minigame-reward/route.ts`: gọi RPC bằng Service Role sau khi xác minh access token; không nhận user ID từ trình duyệt.
+- `app/page.tsx`: bỏ ghi XP/Coin trực tiếp trong `saveProgress()`; mọi thay đổi số dư nhận từ phản hồi API/RPC.
+- `app/components/QuestPanel.tsx`, `app/components/dashboard/PlayerCard.tsx`, `app/components/WorldSelect.tsx`: Daily Quest nhận thưởng qua API.
+- `supabase/migrations/20261214_secure_player_economy.sql`: trigger chặn thay đổi XP/Coin và tiến trình World từ role `anon`/`authenticated`; thêm bảng attempt/claim; RPC thưởng câu hỏi, hoàn thành World, daily reward, mua hàng và ledger.
+- `.env.example`, `SECURITY_SETUP.md`: hướng dẫn cấu hình Service Role Key và triển khai migration.
 
-## Required deployment order
+## Thứ tự triển khai
 
-1. Back up the Supabase database.
-2. In Supabase SQL Editor, run `supabase/migrations/20261213_admin_economy.sql` after the existing `20261212_security_hardening.sql`.
-3. Deploy the updated application.
-4. Sign in with an account already present in `public.admin_users` and open `/admin`.
-5. Test an adjustment on a test account first. Confirm the resulting row appears in `economy_ledger` and `admin_audit_log`.
+1. Backup Supabase.
+2. Nếu chưa chạy, áp dụng migration `20261212_security_hardening.sql`.
+3. Nếu chưa chạy, áp dụng migration `20261213_admin_economy.sql`.
+4. Áp dụng `20261214_secure_player_economy.sql`.
+5. Thêm `SUPABASE_SERVICE_ROLE_KEY` vào môi trường server của Next.js/hosting.
+6. Cài dependencies, chạy build và deploy ứng dụng mới.
+7. Kiểm thử theo danh sách trong `SECURITY_SETUP.md`.
 
-## Important remaining security work
+## Giới hạn cần biết
 
-This update does **not** yet revoke player UPDATE access to `profiles.xp` or `profiles.coins`. The current game still contains client-side reward paths (correct answers, world completion, daily rewards, streak rewards and other flows). Revoking those columns before migrating every legitimate reward path to server-side validation would break gameplay.
-
-Do not treat XP/Coin as fully protected until all reward paths have been moved to server-validated endpoints/RPCs, then revoke direct client writes to those columns and test every reward path. The existing mini-game reward function is separate and should also be consolidated into the ledger before claiming complete audit coverage.
-
-The admin dashboard loads at most 1,000 player profiles, 500 events and 300 ledger entries per refresh. Totals are over the loaded profile set, not an unbounded database aggregate.
+- Chưa thể xác nhận migration chạy thành công trên Supabase của chủ dự án vì không có quyền truy cập project database.
+- Việc kiểm thử build cần chạy trong môi trường có đầy đủ npm dependencies; nếu môi trường đóng gói không tải được dependencies, cần chạy `npm ci && npm run build` trên máy phát triển/CI trước khi deploy.
+- Mini game đã giới hạn thưởng cố định một lần/ngày, nhưng xác minh từng thao tác chơi vẫn ở client; không coi đây là chống bot tuyệt đối.

@@ -14,7 +14,7 @@ currentUserId: string | null;
 
 xp: number;
 
-setCoins: React.Dispatch<React.SetStateAction<number>>;
+claimDailyReward: () => Promise<{ awarded: boolean } | null>;
 setDailyRewardClaimed: React.Dispatch<React.SetStateAction<boolean>>;
 setMessage: React.Dispatch<React.SetStateAction<string>>;
   coins: number;
@@ -32,7 +32,7 @@ currentUserId,
 
 xp,
 
-setCoins,
+claimDailyReward,
 setDailyRewardClaimed,
 setMessage,
   rank,
@@ -228,7 +228,7 @@ gap-3
         dailyRewardClaimed={dailyRewardClaimed}
         currentUserId={currentUserId}
 
-        setCoins={setCoins}
+        claimDailyReward={claimDailyReward}
         setDailyRewardClaimed={setDailyRewardClaimed}
         setMessage={setMessage}
     />

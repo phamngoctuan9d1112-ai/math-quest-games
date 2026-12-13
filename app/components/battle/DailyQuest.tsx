@@ -8,7 +8,7 @@ type DailyQuestProps = {
     dailyRewardClaimed: boolean;
     currentUserId: string | null;
 
-    setCoins: React.Dispatch<React.SetStateAction<number>>;
+    claimDailyReward: () => Promise<{ awarded: boolean } | null>;
     setDailyRewardClaimed: React.Dispatch<React.SetStateAction<boolean>>;
     setMessage: React.Dispatch<React.SetStateAction<string>>;
 };
@@ -17,7 +17,7 @@ export default function DailyQuest({
     xp,
     dailyRewardClaimed,
     currentUserId,
-    setCoins,
+    claimDailyReward,
     setDailyRewardClaimed,
     setMessage,
 }: DailyQuestProps) {
@@ -138,20 +138,11 @@ Kiếm 100 XP
 </div>
             {dailyProgress >= 5 && !dailyRewardClaimed && (
               <button
-  onClick={() => {
-    const today = new Date().toDateString();
-
-    setCoins(prev => prev + 50);
-
+  onClick={async () => {
+    const result = await claimDailyReward();
+    if (!result) return;
     setDailyRewardClaimed(true);
-
-    // Lưu ngày đã nhận thưởng
-    localStorage.setItem(
-  `dailyRewardDate_${currentUserId}`,
-  today
-);
-
-    setMessage("🎁 Nhận 50 Coin!");
+    setMessage(result.awarded ? "🎁 Nhận 50 Coin!" : "🎁 Bạn đã nhận thưởng hôm nay rồi.");
   }}
                 className="
 bg-green-500

@@ -31,7 +31,7 @@ dailyRewardClaimed: boolean;
 
 currentUserId: string | null;
 
-setCoins: React.Dispatch<React.SetStateAction<number>>;
+claimDailyReward: () => Promise<{ awarded: boolean } | null>;
 setDailyRewardClaimed: React.Dispatch<React.SetStateAction<boolean>>;
 setMessage: React.Dispatch<React.SetStateAction<string>>;
 onOpenMiniGame: () => void;
@@ -62,7 +62,7 @@ export default function WorldSelect({
 dailyRewardClaimed,
 currentUserId,
 
-setCoins,
+claimDailyReward,
 setDailyRewardClaimed,
 setMessage,
 onOpenMiniGame,
@@ -394,7 +394,7 @@ currentUserId={currentUserId}
 
 xp={xp}
 
-setCoins={setCoins}
+claimDailyReward={claimDailyReward}
 setDailyRewardClaimed={setDailyRewardClaimed}
 setMessage={setMessage}
                 />

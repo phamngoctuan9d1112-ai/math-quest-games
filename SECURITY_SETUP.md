@@ -1,28 +1,32 @@
-# Hướng dẫn áp dụng bản vá bảo mật
+# Hướng dẫn triển khai bảo mật Math Quest
 
-## 1. Cấu hình biến môi trường
+## 1. Biến môi trường bắt buộc
 
-Giữ các biến đang dùng và kiểm tra server có:
+Giữ các biến hiện có và bổ sung `SUPABASE_SERVICE_ROLE_KEY` trong môi trường chạy Next.js:
+
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY` (chỉ dùng ở server, tuyệt đối không đặt tiền tố `NEXT_PUBLIC_`)
-- `GROQ_API_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` (**chỉ phía server**, tuyệt đối không thêm tiền tố `NEXT_PUBLIC_`)
+- `GROQ_API_KEY` (nếu dùng AI)
+- `GEMINI_API_KEY` (nếu dùng tính năng models)
 
-Không commit `.env.local` lên Git.
+Có thể sao chép `.env.example` thành `.env.local` rồi điền giá trị thật. Không commit `.env.local` và không gửi Service Role Key cho người chơi.
 
-## 2. Chạy migration Supabase
+## 2. Chạy migration theo đúng thứ tự
 
-Mở Supabase Dashboard → SQL Editor, chạy:
-`supabase/migrations/20261212_security_hardening.sql`
+Trước khi chạy, tạo backup database. Mở Supabase Dashboard → SQL Editor và chạy lần lượt:
 
-Migration tạo:
-- Giới hạn 20 request AI / tài khoản / 1 giờ.
-- RPC nhận thưởng mini game, mỗi user 1 lần/ngày theo UTC.
-- Danh sách `admin_users` và RPC `is_admin()`.
+1. `supabase/migrations/20261212_security_hardening.sql`
+2. `supabase/migrations/20261213_admin_economy.sql`
+3. `supabase/migrations/20261214_secure_player_economy.sql`
+
+Migration mới tạo bảng theo dõi lần làm câu hỏi, lượt nhận thưởng theo ngày và vật phẩm đã mua; khóa cập nhật XP/Coin trực tiếp từ `anon`/`authenticated`; khóa cập nhật tiến trình World từ client; chuyển việc xác minh đáp án, thưởng, mua vật phẩm và mở khóa World sang API/RPC phía server.
+
+> Nếu hai migration đầu đã chạy trước đó trên Supabase, không cần chạy lại. Chỉ chạy migration `20261214_secure_player_economy.sql`.
 
 ## 3. Cấp quyền Admin
 
-Trong Supabase → Authentication → Users, sao chép UUID của tài khoản admin. Chạy SQL:
+Trong Supabase → Authentication → Users, sao chép UUID tài khoản quản trị và chạy:
 
 ```sql
 insert into public.admin_users(user_id)
@@ -32,30 +36,45 @@ on conflict (user_id) do nothing;
 
 Không dùng email hard-code trong frontend để cấp quyền.
 
-## 4. Triển khai ứng dụng
-
-Cài dependencies nếu cần, sau đó chạy:
+## 4. Cài đặt và triển khai ứng dụng
 
 ```bash
-npm install
+npm ci
 npm run build
+npm run start
 ```
 
-Triển khai lại Next.js sau khi đã thêm migration và các biến môi trường.
+Cập nhật biến môi trường trên hosting (ví dụ Vercel) rồi deploy lại. Đặc biệt phải thêm `SUPABASE_SERVICE_ROLE_KEY` vào Environment Variables của hosting; chỉ đặt ở `.env.local` trên máy cá nhân là chưa đủ.
 
-## 5. Những điểm cần kiểm tra sau khi triển khai
+## 5. Những luồng đã chuyển sang server
 
-- Đăng xuất rồi gọi `/api/ai-solve` hoặc `/api/ai-chat`: phải nhận HTTP 401.
-- Đăng nhập, gọi AI quá 20 lần trong một giờ: phải nhận HTTP 429.
-- Dùng hai tài khoản khác nhau: không thể dùng `sessionId` của tài khoản còn lại.
-- Nhận thưởng mini game lần đầu: được cộng 40 XP và 15 Coin.
-- Gửi lại request nhận thưởng trong cùng ngày hoặc xóa localStorage: không được cộng thêm.
-- Tài khoản không có trong `admin_users` không được xem dữ liệu Admin. Kiểm tra cả RLS policies của `profiles` và `player_events`.
+- Câu trả lời trắc nghiệm, đúng/sai và trả lời ngắn: server đọc bộ câu hỏi gốc, tự kiểm tra đáp án và tính mức thưởng cố định.
+- Mỗi câu hỏi chỉ được nhận XP/Coin một lần cho mỗi tài khoản và World/Chặng.
+- Tiến trình Chặng chỉ được server nâng sau khi đã ghi nhận lần làm tất cả câu hỏi của chặng trước.
+- Hoàn thành World: server kiểm tra đã làm đủ câu hỏi của cả ba chặng, thưởng lần đầu và mở khóa World kế tiếp.
+- Daily Quest: server yêu cầu ít nhất 5 câu trả lời đúng được xác minh trong ngày UTC và chỉ cho nhận một lần/ngày.
+- Daily login và mini game: mỗi tài khoản nhận tối đa một lần/ngày; mini game có RPC chỉ được gọi từ server.
+- Mua vật phẩm: giá do database quy định, kiểm tra số dư và trừ Coin trong transaction.
+- Admin: RPC `admin_adjust_balance(...)` vẫn kiểm tra `admin_users`, ghi `economy_ledger` và `admin_audit_log`.
 
-## 6. Lưu ý quan trọng về XP/Coin ngoài mini game
+## 6. Kiểm thử sau khi triển khai
 
-Bản vá đã chuyển phần thưởng mini game sang RPC phía database. Tuy nhiên, project hiện còn luồng gameplay khác cập nhật `xp` và `coins` thông qua `saveProgress()` từ trình duyệt. Vì vậy **chưa được xem là đã khóa hoàn toàn việc tự sửa XP/Coin**.
+Dùng tài khoản thử nghiệm, không thử trực tiếp trên tài khoản có dữ liệu quan trọng:
 
-Không nên bật trigger chặn cập nhật XP/Coin ngay khi chưa chuyển toàn bộ luồng thưởng còn lại (hoàn thành World, nhiệm vụ, achievement...) sang RPC/server, vì sẽ làm mất khả năng lưu một số phần thưởng hợp lệ. Bước tiếp theo là gom toàn bộ logic cộng/trừ XP/Coin vào các RPC có kiểm tra điều kiện ở database, sau đó mới khóa quyền update trực tiếp các cột này.
+1. Đăng nhập, mở DevTools và thử cập nhật `profiles.xp` hoặc `profiles.coins` trực tiếp. Database phải từ chối.
+2. Gọi `/api/game-economy` với đáp án sai: không được cộng XP/Coin.
+3. Gửi lại request cùng câu hỏi đã nhận thưởng: số dư không tăng lần hai.
+4. Gọi API cho World chưa mở hoặc Chặng chưa đến: server phải từ chối.
+5. Làm đủ các câu hỏi của từng Chặng: tiến trình phải được cập nhật và có thể đi tiếp.
+6. Hoàn thành đủ ba Chặng: nhận thưởng World lần đầu và mở khóa World kế tiếp. Gửi lại request không được nhận thưởng lần hai.
+7. Daily Quest trước khi có 5 câu đúng trong ngày: server từ chối; sau khi đủ điều kiện chỉ nhận một lần.
+8. Mua vật phẩm: thử sửa giá gửi từ trình duyệt; giá tính phải theo bảng giá phía database. Thử mua khi không đủ Coin và mua lại vật phẩm không stack.
+9. Mini game: nhận thưởng lần đầu, gửi lại request cùng ngày không được cộng thêm.
+10. Admin điều chỉnh thử trên tài khoản test; xác nhận có bản ghi trong `economy_ledger` và `admin_audit_log`.
 
-Tương tự, hãy rà soát các RLS policies cũ. Supabase kết hợp các policy permissive bằng OR, nên policy mới không vô hiệu hóa một policy cũ đang cho phép đọc/ghi quá rộng.
+## 7. Lưu ý vận hành
+
+- Không bao giờ đưa `SUPABASE_SERVICE_ROLE_KEY` vào mã frontend, biến `NEXT_PUBLIC_*`, Git hoặc file ZIP gửi cho người chơi.
+- Nếu dự án Supabase của bạn có schema khác với cấu trúc mà mã nguồn đang sử dụng (đặc biệt kiểu cột `unlocked_worlds`, `sub_node_progress`), kiểm tra schema trước khi chạy migration.
+- Các câu hỏi được xác minh dựa trên JSON trong bundle server; nếu cập nhật câu hỏi, deploy lại ứng dụng.
+- Mini game hiện giới hạn thưởng ở một lần/ngày và cấp số thưởng cố định từ server. Việc xác minh toàn bộ thao tác điều khiển bên trong mini game vẫn không phải mô phỏng server-authoritative từng bước.

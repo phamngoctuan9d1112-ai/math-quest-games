@@ -328,19 +328,39 @@ const [premiumUntil, setPremiumUntil] = useState<string | null>(null);
     "premium"
 >("game");
   const [inventory, setInventory] = useState<string[]>([]);
-  const buyItem = (
+  async function requestGameEconomy(payload: Record<string, unknown>) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) return null;
+    try {
+      const response = await fetch("/api/game-economy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        if (result.error) console.error("GAME ECONOMY:", result.error);
+        return null;
+      }
+      if (typeof result.xp === "number") setXp(result.xp);
+      if (typeof result.coins === "number") setCoins(result.coins);
+      return result;
+    } catch (error) {
+      console.error("GAME ECONOMY REQUEST FAILED", error);
+      return null;
+    }
+  }
+
+  const buyItem = async (
     item: string,
-    price: number
+    _price: number
 ) => {
 
-    if (coins < price) {
-
-        showShopMessage("❌ Không đủ Coin!");
-
+    const purchase = await requestGameEconomy({ action: "purchase", itemId: item });
+    if (!purchase) {
+        showShopMessage("❌ Không thể mua vật phẩm. Kiểm tra Coin hoặc thử lại.");
         return;
     }
-
-    setCoins(prev => prev - price);
 
     switch (item) {
 
@@ -379,6 +399,18 @@ const [premiumUntil, setPremiumUntil] = useState<string | null>(null);
             setPotion(prev => prev + 1);
 
             break;
+        case "dog": setPet("🐶"); break;
+        case "cat": setPet("🐱"); break;
+        case "dragonPet": setPet("🐉"); break;
+        case "phoenix": setPet("🦅"); break;
+        case "robot": setPet("🤖"); break;
+        case "wizard": setAvatar("wizard"); break;
+        case "hero": setAvatar("hero"); break;
+        case "dragon": setAvatar("dragon"); break;
+        case "king": case "vip": setAvatar("king"); break;
+        case "sword": setWeapon("⚔️"); break;
+        case "axe": setWeapon("🪓"); break;
+        case "staff": setWeapon("🪄"); break;
 
         default:
 
@@ -726,25 +758,7 @@ potion: 0,
 
 }
 
-  async function updateXP(newXP: number) {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const user = session?.user;
-
-  if (!user) return;
-
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      xp: newXP,
-    })
-    .eq("id", user.id);
-
-  if (error) {
-    console.error("Lỗi cập nhật XP:", error);
-  }
-}
+  // XP/Coin chỉ được thay đổi bởi API/RPC phía server; không ghi trực tiếp từ client.
 
 // Loại rương nhận được khi hoàn thành world (chỉnh ở đây nếu muốn world cao nhận rương xịn hơn)
 function chestTypeForWorld(worldId: number): "bronze" | "silver" | "gold" {
@@ -774,22 +788,6 @@ async function createChest(type: string, worldId?: number): Promise<boolean> {
     return false;
   }
   return true;
-}
-
-async function updateCoins(newCoins: number) {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const user = session?.user;
-
-  if (!user) return;
-
-  await supabase
-    .from("profiles")
-    .update({
-      coins: newCoins,
-    })
-    .eq("id", user.id);
 }
 
 async function loadChests() {
@@ -894,10 +892,6 @@ async function saveProgress() {
   await supabase
   .from("profiles")
   .update({
-    xp,
-    coins,
-    unlocked_worlds: unlockedWorlds,
-    sub_node_progress: subNodeProgress,
     avatar,
     weapon,
     pet,
@@ -1555,13 +1549,6 @@ async function updateStreak(userId: string) {
   `daily_task_progress_${currentUserId}`
 )
       if (savedProgress) setDailyProgress(parseInt(savedProgress, 10));
-      const savedSubNodes = 
-      localStorage.getItem(
-  `subNodeProgress_${currentUserId}`
-)
-      if (savedSubNodes) {
-        try { setSubNodeProgress(JSON.parse(savedSubNodes)); } catch(e){}
-      }
       const today = new Date().toDateString();
 
      
@@ -1592,7 +1579,7 @@ if (!lastLogin) {
 }
 else if (lastLogin !== today) {
 
-  setCoins(prev => prev + 50);
+  void requestGameEconomy({ action: "daily_login" });
 
   setDailyProgress(0);
 
@@ -1630,16 +1617,6 @@ else if (lastLogin !== today) {
   useEffect(() => {
   if (!currentUserId) return;
 
-  const savedSubNodes =
-    localStorage.getItem(
-      `subNodeProgress_${currentUserId}`
-    );
-
-  if (savedSubNodes) {
-    setSubNodeProgress(
-      JSON.parse(savedSubNodes)
-    );
-  }
 }, [currentUserId]);
   useEffect(() => { if (typeof window !== "undefined") localStorage.setItem("hearts", hearts.toString()); }, [hearts]);
   useEffect(() => {
@@ -1849,7 +1826,10 @@ function useMagicStone() {
 
   async function checkAnswer(value: number | string) {
 
-  const isCorrect = value === question?.answer;
+  const verified = selectedWorld && currentSubNode && question?.id
+    ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: currentSubNode, questionId: question.id, answer: value })
+    : null;
+  const isCorrect = !!verified?.correct;
 
   if (isCorrect) {
     void trackEvent(
@@ -1874,24 +1854,7 @@ setTimeout(() => {
       prev < 5 ? prev + 1 : prev
     );
 
-    const newXP = xp + 10;
-
-setXp(newXP);
-
-void checkAchievements(
-  newXP,
-  selectedWorld || 0
-);
-
-    let reward = 5;
-
-    if (pet === "🐶") reward = 6;
-    if (pet === "🐱") reward = 7;
-    if (pet === "🐉") reward = 10;
-
-    const newCoins = coins + reward;
-
-    setCoins(newCoins);
+    void checkAchievements(Number(verified?.xp ?? (xp + 10)), selectedWorld || 0);
 
 
     setMessage("✅ Chính xác!");
@@ -2012,29 +1975,17 @@ setMagicStoneActive(false);
 
 setSubNodeProgress(updatedProgress);
 
-await supabase
-  .from("profiles")
-  .update({
-    sub_node_progress: updatedProgress,
-  })
-  .eq("id", currentUserId);
+
       setCurrentSubNode(null);
       setSelectedWorld(null);
       setCurrent(0);
 
     } else if (currentSubNode === 3) {
-      const rewardXP = 50;
-const rewardCoins = 20;
-const rewardShards = 1;
-
-setXp(prev => prev + rewardXP);
-setCoins(prev => prev + rewardCoins);
-
-setVictoryReward({
-  xp: rewardXP,
-  coins: rewardCoins,
-  shards: rewardShards,
-});
+      const completion = await requestGameEconomy({ action: "world_complete", worldId: selectedWorld || 0 });
+      const rewardXP = completion?.awarded ? 50 : 0;
+      const rewardCoins = completion?.awarded ? 20 : 0;
+      const rewardShards = completion?.awarded ? 1 : 0;
+      setVictoryReward({ xp: rewardXP, coins: rewardCoins, shards: rewardShards });
 
 setMascotState("celebrate");
 
@@ -2085,7 +2036,7 @@ if (gotWorldChest) {
     currentMapId
   );
       if (
-  nextWorld &&
+  completion && nextWorld &&
   !unlockedWorlds.includes(nextWorld)
 ) {
 
@@ -2105,16 +2056,7 @@ if (gotWorldChest) {
 
 setUnlockedWorlds(updatedWorlds);
 
-await supabase
-  .from("profiles")
-  .update({
-    unlocked_worlds:
-      updatedWorlds,
-  })
-  .eq(
-    "id",
-    currentUserId
-  );
+
 
         setNewWorldUnlocked(nextWorld);
         playSound("/sounds/unlock.mp3");
@@ -2142,7 +2084,7 @@ await supabase
 
   
   // HÀM XỬ LÝ NỘP BÀI CHẶNG 2: ĐÚNG / SAI
-  const checkTrueFalseAnswer = () => {
+  const checkTrueFalseAnswer = async () => {
   if (!question?.subQuestions) return;
 
   let correctCount = 0;
@@ -2156,22 +2098,13 @@ await supabase
     }
   });
 
-  // Đúng hết
-  if (
-    correctCount ===
-    question.subQuestions.length
-  ) {
+  // Server ghi nhận lần làm bài và tự xác minh toàn bộ ý đúng trước khi trao thưởng.
+  const verified = selectedWorld && question?.id
+    ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: 2, questionId: question.id, answers: tfAnswers })
+    : null;
+  if (!verified?.correct) correctCount = 0;
+  if (correctCount === question.subQuestions.length && verified?.correct) {
     setCorrectAnswers(prev => prev + 1);
-
-    setXp(prev => prev + 15);
-
-    let reward = 10;
-
-    if (pet === "🐶") reward += 1;
-    if (pet === "🐱") reward += 2;
-    if (pet === "🐉") reward += 5;
-
-    setCoins(prev => prev + reward);
 
     setMessage("✅ Chính xác!");
 
@@ -2214,16 +2147,12 @@ await supabase
   // HÀM XỬ LÝ NỘP BÀI CHẶNG 3: TỰ LUẬN NGẮN
   const checkShortAnswer = async () => {
     const userAns = shortAnswer.trim().toLowerCase();
-    const correctAns = String(question?.answer).trim().toLowerCase();
+    const verified = selectedWorld && question?.id
+      ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: 3, questionId: question.id, answer: userAns })
+      : null;
 
-    if (userAns === correctAns) {
+    if (verified?.correct) {
       setCorrectAnswers((prev) => prev + 1);
-      setXp((prev) => prev + 20);
-      let reward = 15;
-      if (pet === "🐶") reward += 1;
-      if (pet === "🐱") reward += 2;
-      if (pet === "🐉") reward += 5;
-      setCoins((prev) => prev + reward);
       setMessage("✅ Chính xác! +2 điểm.");
     } else {
    if (shieldActive) {
@@ -2790,7 +2719,10 @@ text-yellow-400
 
     xp={xp}
 
-    setCoins={setCoins}
+    claimDailyReward={async () => {
+      const result = await requestGameEconomy({ action: "daily_quest" });
+      return result ? { awarded: !!result.awarded } : null;
+    }}
 
     setDailyRewardClaimed={setDailyRewardClaimed}
 
@@ -2910,8 +2842,6 @@ currentUserId={currentUserId}
 showExplanation={showExplanation}
 
 setShowExplanation={setShowExplanation}
-setCoins={setCoins}
-
 setDailyRewardClaimed={setDailyRewardClaimed}
 
 setMessage={setMessage}
