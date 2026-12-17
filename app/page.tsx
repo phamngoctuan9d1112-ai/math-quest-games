@@ -272,6 +272,8 @@ useState<any[]>([]);
   const [correctAnswer, setCorrectAnswer] = useState("");
   const [showCorrectAnswer, setShowCorrectAnswer] = useState(false);
   const [message, setMessage] = useState("");
+  const answerLockRef = useRef(false);   // chặn bấm đúp trong lúc chờ máy chủ chấm đáp án
+  const economyErrorRef = useRef("");    // lỗi gần nhất từ máy chủ, để báo cho người chơi
   const [shopMessage, setShopMessage] = useState("");
   const [current, setCurrent] = useState(0);
   const [showChestInventory, setShowChestInventory] =
@@ -328,29 +330,40 @@ const [premiumUntil, setPremiumUntil] = useState<string | null>(null);
     "premium"
 >("game");
   const [inventory, setInventory] = useState<string[]>([]);
-  async function requestGameEconomy(payload: Record<string, unknown>) {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) return null;
-    try {
-      const response = await fetch("/api/game-economy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success) {
-        if (result.error) console.error("GAME ECONOMY:", result.error);
+  async function requestGameEconomy(payload: Record<string, unknown>, options?: { retry?: boolean }) {
+    economyErrorRef.current = "";
+    // Chỉ thử lại các hành động an toàn khi gửi 2 lần (chấm đáp án, nhận thưởng). Mua hàng thì không.
+    const attempts = options?.retry ? 2 : 1;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        economyErrorRef.current = "Bạn cần đăng nhập lại.";
         return null;
       }
-      if (typeof result.xp === "number") setXp(result.xp);
-      if (typeof result.coins === "number") setCoins(result.coins);
-      return result;
-    } catch (error) {
-      console.error("GAME ECONOMY REQUEST FAILED", error);
-      return null;
+      try {
+        const response = await fetch("/api/game-economy", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json().catch(() => null);
+        if (response.ok && result?.success) {
+          if (typeof result.xp === "number") setXp(result.xp);
+          if (typeof result.coins === "number") setCoins(result.coins);
+          return result;
+        }
+        economyErrorRef.current = result?.error || "Máy chủ chưa phản hồi đúng.";
+        if (result?.error) console.error("GAME ECONOMY:", result.error);
+        // Lỗi do yêu cầu không hợp lệ (4xx) thì thử lại cũng vô ích
+        if (response.status >= 400 && response.status < 500) return null;
+      } catch (error) {
+        console.error("GAME ECONOMY REQUEST FAILED", error);
+        economyErrorRef.current = "Không kết nối được máy chủ. Hãy kiểm tra mạng.";
+      }
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 600));
     }
+    return null;
   }
-
   const buyItem = async (
     item: string,
     _price: number
@@ -358,7 +371,7 @@ const [premiumUntil, setPremiumUntil] = useState<string | null>(null);
 
     const purchase = await requestGameEconomy({ action: "purchase", itemId: item });
     if (!purchase) {
-        showShopMessage("❌ Không thể mua vật phẩm. Kiểm tra Coin hoặc thử lại.");
+        showShopMessage(`❌ ${economyErrorRef.current || "Không thể mua vật phẩm. Hãy thử lại."}`);
         return;
     }
 
@@ -1074,6 +1087,11 @@ const questions = (() => {
 
 
   const question = (current < questions.length ? questions[current] : null) as any;
+
+  // Sang câu mới (hoặc vào/thoát World) thì mở khóa chấm đáp án
+  useEffect(() => {
+    answerLockRef.current = false;
+  }, [question?.id, selectedWorld, currentSubNode]);
 
   
 
@@ -1825,11 +1843,20 @@ function useMagicStone() {
 }
 
   async function checkAnswer(value: number | string) {
+  if (answerLockRef.current) return;   // đang chấm câu này rồi
+  answerLockRef.current = true;
 
   const verified = selectedWorld && currentSubNode && question?.id
-    ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: currentSubNode, questionId: question.id, answer: value })
+    ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: currentSubNode, questionId: question.id, answer: value }, { retry: true })
     : null;
-  const isCorrect = !!verified?.correct;
+  if (!verified) {
+    // Lỗi mạng/máy chủ KHÔNG được tính là trả lời sai: không trừ tim, cho chọn lại.
+    answerLockRef.current = false;
+    setMessage(`⚠️ ${economyErrorRef.current || "Chưa chấm được đáp án. Hãy thử lại."}`);
+    setTimeout(() => setMessage(""), 3000);
+    return;
+  }
+  const isCorrect = !!verified.correct;
 
   if (isCorrect) {
     void trackEvent(
@@ -1981,7 +2008,10 @@ setSubNodeProgress(updatedProgress);
       setCurrent(0);
 
     } else if (currentSubNode === 3) {
-      const completion = await requestGameEconomy({ action: "world_complete", worldId: selectedWorld || 0 });
+      const completion = await requestGameEconomy({ action: "world_complete", worldId: selectedWorld || 0 }, { retry: true });
+      if (!completion) {
+        setMascotMessage(`⚠️ ${economyErrorRef.current || "Chưa ghi nhận được hoàn thành World."} Hãy chơi lại Chặng 3 khi có mạng.`);
+      }
       const rewardXP = completion?.awarded ? 50 : 0;
       const rewardCoins = completion?.awarded ? 20 : 0;
       const rewardShards = completion?.awarded ? 1 : 0;
@@ -1989,9 +2019,11 @@ setSubNodeProgress(updatedProgress);
 
 setMascotState("celebrate");
 
-setMascotMessage(
-  "🏆 Bạn đã hoàn thành World!"
-);
+if (completion) {
+  setMascotMessage(
+    "🏆 Bạn đã hoàn thành World!"
+  );
+}
 
 await trackEvent(
   "world_complete",
@@ -2086,6 +2118,8 @@ setUnlockedWorlds(updatedWorlds);
   // HÀM XỬ LÝ NỘP BÀI CHẶNG 2: ĐÚNG / SAI
   const checkTrueFalseAnswer = async () => {
   if (!question?.subQuestions) return;
+  if (answerLockRef.current) return;
+  answerLockRef.current = true;
 
   let correctCount = 0;
 
@@ -2100,10 +2134,16 @@ setUnlockedWorlds(updatedWorlds);
 
   // Server ghi nhận lần làm bài và tự xác minh toàn bộ ý đúng trước khi trao thưởng.
   const verified = selectedWorld && question?.id
-    ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: 2, questionId: question.id, answers: tfAnswers })
+    ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: 2, questionId: question.id, answers: tfAnswers }, { retry: true })
     : null;
-  if (!verified?.correct) correctCount = 0;
-  if (correctCount === question.subQuestions.length && verified?.correct) {
+  if (!verified) {
+    answerLockRef.current = false;
+    setMessage(`⚠️ ${economyErrorRef.current || "Chưa chấm được đáp án. Hãy thử lại."}`);
+    setTimeout(() => setMessage(""), 3000);
+    return;
+  }
+  if (!verified.correct) correctCount = 0;
+  if (correctCount === question.subQuestions.length && verified.correct) {
     setCorrectAnswers(prev => prev + 1);
 
     setMessage("✅ Chính xác!");
@@ -2146,12 +2186,20 @@ setUnlockedWorlds(updatedWorlds);
 
   // HÀM XỬ LÝ NỘP BÀI CHẶNG 3: TỰ LUẬN NGẮN
   const checkShortAnswer = async () => {
+    if (answerLockRef.current) return;
+    answerLockRef.current = true;
     const userAns = shortAnswer.trim().toLowerCase();
     const verified = selectedWorld && question?.id
-      ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: 3, questionId: question.id, answer: userAns })
+      ? await requestGameEconomy({ action: "answer", worldId: selectedWorld, stage: 3, questionId: question.id, answer: userAns }, { retry: true })
       : null;
+    if (!verified) {
+      answerLockRef.current = false;
+      setMessage(`⚠️ ${economyErrorRef.current || "Chưa chấm được đáp án. Hãy thử lại."}`);
+      setTimeout(() => setMessage(""), 3000);
+      return;
+    }
 
-    if (verified?.correct) {
+    if (verified.correct) {
       setCorrectAnswers((prev) => prev + 1);
       setMessage("✅ Chính xác! +2 điểm.");
     } else {
@@ -2721,6 +2769,7 @@ text-yellow-400
 
     claimDailyReward={async () => {
       const result = await requestGameEconomy({ action: "daily_quest" });
+      if (!result && economyErrorRef.current) setMessage(`⚠️ ${economyErrorRef.current}`);
       return result ? { awarded: !!result.awarded } : null;
     }}
 

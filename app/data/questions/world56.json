@@ -22,7 +22,7 @@
         "y'=u'v'",
         "y'=u/v"
       ],
-      "answer": "u'-v'"
+      "answer": "y'=u'-v'"
     },
     {
       "id": "qtdh_s1_3",

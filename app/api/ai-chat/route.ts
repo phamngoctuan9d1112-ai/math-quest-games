@@ -64,8 +64,8 @@ export async function POST(req: Request) {
       .from("chat_messages")
       .select("role, content")
       .eq("session_id", sessionId)
-      .order("created_at", { ascending: true })
-      .limit(60);
+      .order("created_at", { ascending: false })
+      .limit(40);
 
     if (error) {
       console.error("CHAT HISTORY ERROR", error);
@@ -74,7 +74,8 @@ export async function POST(req: Request) {
 
     const systemPrompt = `Bạn là Quest AI, giáo viên Toán THPT Việt Nam.\nNhiệm vụ: giải toán, giải thích công thức, chứng minh và hướng dẫn từng bước.\nKhông trả lời lan man. Trình bày đẹp bằng Markdown. Công thức Toán dùng KaTeX.`;
 
-    const conversationHistory = (history ?? []).map((m) => ({
+    // Lấy các tin MỚI nhất (đã xếp giảm dần) rồi đảo lại thứ tự cũ -> mới
+    const conversationHistory = [...(history ?? [])].reverse().map((m) => ({
       role: m.role as "user" | "assistant",
       content: m.content,
     }));
